@@ -15,6 +15,14 @@ jobs:
       - name: Check out
         uses: actions/checkout@v6
 
+      - name: Unpack the source ZIP, if that is what was uploaded
+        run: |
+          if [[ -f bedrock_raids_source.zip ]]; then
+            unzip -oq bedrock_raids_source.zip -x 'bedrock_raids/.github/*'
+            cp -a bedrock_raids/. .
+            rm -rf bedrock_raids bedrock_raids_source.zip
+          fi
+
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@v6
 
