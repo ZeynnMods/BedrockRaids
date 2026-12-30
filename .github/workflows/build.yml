@@ -1,0 +1,69 @@
+name: build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # only used by the release step
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Clean build
+        run: |
+          chmod +x gradlew
+          ./gradlew clean build --no-daemon
+
+      - name: Start a dedicated server with the mod
+        run: bash scripts/smoke-test.sh
+
+      - name: Check the release ZIP
+        run: bash scripts/check-zip.sh
+
+      - name: Upload JAR for testing
+        uses: actions/upload-artifact@v7
+        with:
+          name: bedrock-raids-test-jar
+          path: build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload server log if something failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-server-log
+          path: build/smoke-server.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          tag="v$version"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in gradle.properties"
+            exit 1
+          fi
+          gh release create "$tag" "build/release/BedrockRaidLootMutation-$version.zip" \
+            --target "$GITHUB_SHA" \
+            --title "Bedrock Raids $version" \
+            --notes "Minecraft 26.3, Fabric. Requires Fabric API."
